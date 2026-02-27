@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Ambient AI Tutor</title>
+    <style>
+        #tutor-widget { position: fixed; bottom: 20px; right: 20px; width: 350px; height: 500px; border: 1px solid #ccc; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); background: white; display: flex; flex-direction: column; font-family: Arial, sans-serif; overflow: hidden; }
+        #tutor-header { background: #4CAF50; color: white; padding: 10px; text-align: center; font-weight: bold; }
+        #tutor-chat { flex-grow: 1; padding: 10px; overflow-y: auto; background: #f9f9f9; }
+        #tutor-input-area { display: flex; padding: 10px; border-top: 1px solid #eee; align-items: center; }
+        #tutor-text { flex-grow: 1; padding: 8px; border: 1px solid #ccc; border-radius: 4px; }
+        button { background: #4CAF50; color: white; border: none; padding: 8px 12px; margin-left: 5px; border-radius: 4px; cursor: pointer; }
+        #mic-btn { background: #008CBA; font-size: 16px; border-radius: 50%; width: 40px; height: 40px; display: flex; justify-content: center; align-items: center;}
+        .recording { background: #f44336 !important; animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+    </style>
+</head>
+<body>
+
+    <div id="tutor-widget">
+        <div id="tutor-header">Ambient AI Tutor</div>
+        <div id="tutor-chat"></div>
+        <div id="tutor-input-area">
+            <button id="mic-btn" onclick="toggleRecording()">🎤</button>
+            <input type="text" id="tutor-text" placeholder="Or type here..." />
+            <button onclick="sendTextMessage()">Send</button>
+        </div>
+    </div>
+
+    <script>
+        const chatBox = document.getElementById('tutor-chat');
+        let mediaRecorder;
+        let audioChunks = [];
+        let isRecording = false;
+
+        // --- VOICE CHAT LOGIC ---
+        async function toggleRecording() {
+            const micBtn = document.getElementById('mic-btn');
+
+            if (isRecording) {
+                // Stop recording
+                mediaRecorder.stop();
+                micBtn.classList.remove('recording');
+                isRecording = false;
+            } else {
+                // Start recording
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                    mediaRecorder = new MediaRecorder(stream);
+                    
+                    mediaRecorder.ondataavailable = event => {
+                        if (event.data.size > 0) audioChunks.push(event.data);
+                    };
+                    
+                    mediaRecorder.onstop = async () => {
+                        const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                        audioChunks = []; // Reset for next time
+                        
+                        chatBox.innerHTML += `<p><strong>You:</strong> 🎤 <i>(Voice Message)</i></p>`;
+                        chatBox.scrollTop = chatBox.scrollHeight;
+                        
+                        const formData = new FormData();
+                        formData.append('audio_file', audioBlob, 'voice.webm');
+                        await sendToServer(formData);
+                    };
+                    
+                    mediaRecorder.start();
+                    micBtn.classList.add('recording');
+                    isRecording = true;
+                } catch (err) {
+                    alert("Microphone access denied or unavailable.");
+                }
+            }
+        }
+
+        // --- TEXT CHAT LOGIC ---
+        async function sendTextMessage() {
+            const textInput = document.getElementById('tutor-text');
+            const text = textInput.value;
+            if (!text) return;
+
+            chatBox.innerHTML += `<p><strong>You:</strong> ${text}</p>`;
+            textInput.value = '';
+            chatBox.scrollTop = chatBox.scrollHeight;
+
+            const formData = new FormData();
+            formData.append('message', text);
+            await sendToServer(formData);
+        }
+
+        // --- CORE COMMUNICATION ---
+        async function sendToServer(formData) {
+            try {
+                const response = await fetch('http://localhost:8000/chat', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const result = await response.json();
+                
+                if (result.status === 'success') {
+                    // Show text transcript
+                    chatBox.innerHTML += `<p><strong>Tutor:</strong> ${result.text}</p>`;
+                    
+                    // NEW: Play the AI's response using the browser's built-in Text-to-Speech!
+                    const speech = new SpeechSynthesisUtterance(result.text);
+                    
+                    // Optional: Tweak the voice settings for a better "Tutor" feel
+                    speech.rate = 1.0; // Speed of the voice
+                    speech.pitch = 1.0; // Pitch of the voice
+                    
+                    window.speechSynthesis.speak(speech);
+                    
+                } else {
+                    chatBox.innerHTML += `<p style="color:red;"><strong>Error:</strong> ${result.message}</p>`;
+                }
+            } catch (error) {
+                chatBox.innerHTML += `<p style="color:red;"><strong>Error:</strong> Could not connect to server.</p>`;
+            }
+            chatBox.scrollTop = chatBox.scrollHeight;
+        }
+    </script>
+</body>
+</html>
